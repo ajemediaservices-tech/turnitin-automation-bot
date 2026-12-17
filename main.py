@@ -25,14 +25,12 @@ class TurnitinBotApp(ctk.CTk):
         super().__init__()
 
         self.title("Turnitin Class Manager — Automation Suite")
-        self.geometry("920x680")
-        self.minsize(820, 600)
+        self.geometry("920x700")
+        self.minsize(820, 620)
         self.configure(fg_color=BG_SOFT)
 
-        # Client API Turnitin (aktif setelah Cek Sesi berhasil)
         self.client = None
 
-        # Status worker thread
         self.stop_flags = {
             "create": False,
             "delete": False,
@@ -52,7 +50,7 @@ class TurnitinBotApp(ctk.CTk):
         self._build_log_panel()
 
         self.log(
-            "Aplikasi siap digunakan. Paste Cookie (berisi session-id=...) lalu klik 'Cek Sesi'.",
+            "Aplikasi siap digunakan. Untuk fitur kelas (Tab 2-4), masukkan Email+Password atau Cookie lalu klik 'Cek Sesi'.",
             "INFO",
         )
 
@@ -100,7 +98,7 @@ class TurnitinBotApp(ctk.CTk):
         ).grid(row=0, column=0, padx=(14, 8), pady=10, sticky="w")
 
         self.email_entry = ctk.CTkEntry(
-            session_frame, placeholder_text="Email Instructor (opsional)", width=190
+            session_frame, placeholder_text="Email Instructor", width=190
         )
         self.email_entry.grid(row=0, column=1, padx=6, pady=10)
 
@@ -111,8 +109,8 @@ class TurnitinBotApp(ctk.CTk):
 
         self.cookie_entry = ctk.CTkEntry(
             session_frame,
-            placeholder_text="Paste Cookie (wajib: session-id=...)",
-            width=280,
+            placeholder_text="Atau paste Cookie (session-id=...)",
+            width=270,
         )
         self.cookie_entry.grid(row=0, column=3, padx=6, pady=10)
 
@@ -127,24 +125,33 @@ class TurnitinBotApp(ctk.CTk):
         test_btn.grid(row=0, column=4, padx=(8, 14), pady=10)
 
     def _check_session(self):
+        email = self.email_entry.get().strip()
+        password = self.password_entry.get().strip()
         cookie = self.cookie_entry.get().strip()
-        if not cookie:
+
+        if not (email and password) and not cookie:
             messagebox.showwarning(
-                "Cookie Kosong",
-                "Paste Cookie dari browser (berisi session-id=...) terlebih dahulu.",
+                "Input Kosong",
+                "Isi Email & Password Turnitin (atau paste Cookie session-id=...).",
             )
             return
 
-        self.log("Memverifikasi sesi ke server Turnitin...", "INFO")
         try:
-            client = TurnitinClient(cookie)
-            ok, msg = client.check_session()
+            if cookie:
+                self.log("Memverifikasi sesi menggunakan Cookie...", "INFO")
+                client = TurnitinClient(cookie)
+                ok, msg = client.check_session()
+            else:
+                self.log(f"Mencoba login langsung untuk {email}...", "INFO")
+                client = TurnitinClient()
+                ok, msg = client.login(email, password)
+
             if ok:
                 self.client = client
                 self.log(f"Berhasil! {msg}", "OK")
             else:
                 self.client = None
-                self.log(f"Sesi tidak valid: {msg}", "ERR")
+                self.log(f"Gagal terhubung: {msg}", "ERR")
         except Exception as e:
             self.client = None
             self.log(f"Error koneksi: {e}", "ERR")
@@ -177,7 +184,7 @@ class TurnitinBotApp(ctk.CTk):
         f = self.tab_create
         ctk.CTkLabel(
             f,
-            text="Pendaftaran Akun Turnitin Massal Otomatis",
+            text="Pendaftaran Akun Turnitin Massal Otomatis (LIVE)",
             font=ctk.CTkFont(size=14, weight="bold"),
             text_color=DARK_NAVY,
         ).pack(anchor="w", padx=12, pady=(8, 4))
@@ -186,7 +193,8 @@ class TurnitinBotApp(ctk.CTk):
         row_file.pack(fill="x", padx=12, pady=4)
 
         self.account_file_entry = ctk.CTkEntry(
-            row_file, placeholder_text="Pilih file .csv / .txt (format: nama,email,password)"
+            row_file,
+            placeholder_text="Pilih file .csv / .txt (format: nama,email,password) — kosongkan untuk generate otomatis",
         )
         self.account_file_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
 
@@ -199,10 +207,20 @@ class TurnitinBotApp(ctk.CTk):
             command=self._browse_account_file,
         ).pack(side="right")
 
+        key_row = ctk.CTkFrame(f, fg_color="transparent")
+        key_row.pack(fill="x", padx=12, pady=4)
+        ctk.CTkLabel(key_row, text="Class Enrollment Key (Wajib):").pack(side="left")
+        self.enrollment_key_entry = ctk.CTkEntry(
+            key_row, placeholder_text="Contoh: 73GX-2879-15DP-RBGY", width=260
+        )
+        self.enrollment_key_entry.pack(side="left", padx=(8, 12))
+
         opts = ctk.CTkFrame(f, fg_color="transparent")
         opts.pack(fill="x", padx=12, pady=6)
 
-        ctk.CTkLabel(opts, text="Jumlah Akun (jika generate otomatis):").pack(side="left")
+        ctk.CTkLabel(opts, text="Jumlah Akun (jika generate otomatis):").pack(
+            side="left"
+        )
         self.create_count_entry = ctk.CTkEntry(opts, width=80)
         self.create_count_entry.insert(0, "5")
         self.create_count_entry.pack(side="left", padx=(6, 20))
@@ -245,7 +263,7 @@ class TurnitinBotApp(ctk.CTk):
         f = self.tab_delete
         ctk.CTkLabel(
             f,
-            text="Pemindaian & Hapus Kelas Otomatis",
+            text="Pemindaian & Hapus Kelas Otomatis (LIVE)",
             font=ctk.CTkFont(size=14, weight="bold"),
             text_color=DARK_NAVY,
         ).pack(anchor="w", padx=12, pady=(8, 4))
@@ -306,7 +324,7 @@ class TurnitinBotApp(ctk.CTk):
         f = self.tab_spam
         ctk.CTkLabel(
             f,
-            text="Buat Kelas Berulang & Cepat (Spam Class)",
+            text="Buat Kelas Berulang & Cepat (Spam Class — LIVE)",
             font=ctk.CTkFont(size=14, weight="bold"),
             text_color=DARK_NAVY,
         ).pack(anchor="w", padx=12, pady=(8, 4))
@@ -314,17 +332,23 @@ class TurnitinBotApp(ctk.CTk):
         grid = ctk.CTkFrame(f, fg_color="transparent")
         grid.pack(fill="x", padx=12, pady=6)
 
-        ctk.CTkLabel(grid, text="Awalan Nama Kelas:").grid(row=0, column=0, sticky="w", pady=6)
+        ctk.CTkLabel(grid, text="Awalan Nama Kelas:").grid(
+            row=0, column=0, sticky="w", pady=6
+        )
         self.spam_prefix_entry = ctk.CTkEntry(grid, width=220)
         self.spam_prefix_entry.insert(0, "Kelas-Backup-")
         self.spam_prefix_entry.grid(row=0, column=1, padx=10, pady=6, sticky="w")
 
-        ctk.CTkLabel(grid, text="Jumlah Kelas:").grid(row=0, column=2, sticky="w", padx=(16, 0))
+        ctk.CTkLabel(grid, text="Jumlah Kelas:").grid(
+            row=0, column=2, sticky="w", padx=(16, 0)
+        )
         self.spam_count_entry = ctk.CTkEntry(grid, width=90)
         self.spam_count_entry.insert(0, "20")
         self.spam_count_entry.grid(row=0, column=3, padx=10, pady=6)
 
-        ctk.CTkLabel(grid, text="Jeda per kelas (detik):").grid(row=1, column=0, sticky="w", pady=6)
+        ctk.CTkLabel(grid, text="Jeda per kelas (detik):").grid(
+            row=1, column=0, sticky="w", pady=6
+        )
         self.spam_delay_entry = ctk.CTkEntry(grid, width=90)
         self.spam_delay_entry.insert(0, "1.5")
         self.spam_delay_entry.grid(row=1, column=1, padx=10, pady=6, sticky="w")
@@ -354,7 +378,7 @@ class TurnitinBotApp(ctk.CTk):
         f = self.tab_recreate
         ctk.CTkLabel(
             f,
-            text="Auto-Recreate (Monitoring & Buat Ulang Jika Terhapus)",
+            text="Auto-Recreate (Monitoring & Buat Ulang Jika Terhapus — LIVE)",
             font=ctk.CTkFont(size=14, weight="bold"),
             text_color=DARK_NAVY,
         ).pack(anchor="w", padx=12, pady=(8, 2))
@@ -479,8 +503,14 @@ class TurnitinBotApp(ctk.CTk):
         self.running_flags[task_name] = False
         self.after(0, self._update_badge)
 
-    # --- Worker 1: Auto Create Account (Masih Simulasi) ---
+    # --- Worker 1: Auto Create Account (LIVE) ---
     def _worker_create_account(self):
+        enrollment_key = self.enrollment_key_entry.get().strip()
+        if not enrollment_key:
+            self.log("Isi 'Class Enrollment Key' terlebih dahulu!", "ERR")
+            self._finish_task("create")
+            return
+
         try:
             count = int(self.create_count_entry.get().strip() or 1)
             delay = float(self.create_delay_entry.get().strip() or 2)
@@ -489,21 +519,69 @@ class TurnitinBotApp(ctk.CTk):
             self._finish_task("create")
             return
 
-        self.log(f"Memulai Auto Create sebanyak {count} akun (jeda {delay}s)...", "INFO")
-        for i in range(1, count + 1):
+        client = self.client if self.client else TurnitinClient()
+
+        file_path = self.account_file_entry.get().strip()
+        accounts = []
+
+        if file_path:
+            try:
+                with open(file_path, "r", encoding="utf-8") as fp:
+                    for line in fp:
+                        line = line.strip()
+                        if not line or "," not in line:
+                            continue
+                        parts = [p.strip() for p in line.split(",")]
+                        if len(parts) >= 3:
+                            full_name, email, pwd = parts[0], parts[1], parts[2]
+                            name_parts = full_name.split(" ", 1)
+                            first_name = name_parts[0]
+                            last_name = name_parts[1] if len(name_parts) > 1 else "User"
+                            accounts.append((first_name, last_name, email, pwd))
+                self.log(f"Memuat {len(accounts)} akun dari file.", "INFO")
+            except Exception as e:
+                self.log(f"Gagal membaca file akun: {e}", "ERR")
+                self._finish_task("create")
+                return
+        else:
+            for i in range(1, count + 1):
+                rand_num = random.randint(1000, 9999)
+                first_name = f"User{i}"
+                last_name = f"Auto{rand_num}"
+                email = f"auto{rand_num}_{i}@mailsac.com"
+                pwd = email
+                accounts.append((first_name, last_name, email, pwd))
+
+        if not accounts:
+            self.log("Tidak ada data akun untuk diproses.", "WARN")
+            self._finish_task("create")
+            return
+
+        self.log(
+            f"Memulai Auto Create LIVE sebanyak {len(accounts)} akun (jeda {delay}s)...",
+            "INFO",
+        )
+        for idx, (fname, lname, email, pwd) in enumerate(accounts, start=1):
             if self.stop_flags["create"]:
                 self.log("Auto Create dihentikan pengguna.", "WARN")
                 break
-            # TODO: Hubungkan ke endpoint registrasi Turnitin setelah cURL tersedia
-            self.log(f"[{i}/{count}] Membuat akun otomatis... (OK - Simulasi)", "OK")
+            ok, msg = client.create_account(
+                email=email,
+                password=pwd,
+                enrollment_key=enrollment_key,
+                first_name=fname,
+                last_name=lname,
+            )
+            self.log(f"[{idx}/{len(accounts)}] {msg}", "OK" if ok else "ERR")
             time.sleep(delay)
 
+        self.log("Proses Auto Create selesai.", "INFO")
         self._finish_task("create")
 
     # --- Worker 2: Class Autodelete (LIVE) ---
     def _worker_autodelete(self):
         if not self.client:
-            self.log("Klik 'Cek Sesi' dengan cookie valid terlebih dahulu.", "ERR")
+            self.log("Klik 'Cek Sesi' dengan sesi valid terlebih dahulu.", "ERR")
             self._finish_task("delete")
             return
         try:
@@ -534,7 +612,7 @@ class TurnitinBotApp(ctk.CTk):
     # --- Worker 3: Spam Class (LIVE) ---
     def _worker_spam_class(self):
         if not self.client:
-            self.log("Klik 'Cek Sesi' dengan cookie valid terlebih dahulu.", "ERR")
+            self.log("Klik 'Cek Sesi' dengan sesi valid terlebih dahulu.", "ERR")
             self._finish_task("spam")
             return
         try:
@@ -546,7 +624,9 @@ class TurnitinBotApp(ctk.CTk):
             self._finish_task("spam")
             return
 
-        self.log(f"Spam Class dimulai: {count} kelas dengan awalan '{prefix}'", "INFO")
+        self.log(
+            f"Spam Class dimulai: {count} kelas dengan awalan '{prefix}'", "INFO"
+        )
         for i in range(1, count + 1):
             if self.stop_flags["spam"]:
                 self.log("Spam Class dihentikan pengguna.", "WARN")
@@ -562,7 +642,7 @@ class TurnitinBotApp(ctk.CTk):
     # --- Worker 4: Auto-Recreate (LIVE) ---
     def _worker_auto_recreate(self):
         if not self.client:
-            self.log("Klik 'Cek Sesi' dengan cookie valid terlebih dahulu.", "ERR")
+            self.log("Klik 'Cek Sesi' dengan sesi valid terlebih dahulu.", "ERR")
             self._finish_task("recreate")
             return
         try:
@@ -579,7 +659,10 @@ class TurnitinBotApp(ctk.CTk):
             self._finish_task("recreate")
             return
 
-        self.log(f"Auto-Recreate aktif untuk {len(targets)} kelas (interval {interval}s).", "INFO")
+        self.log(
+            f"Auto-Recreate aktif untuk {len(targets)} kelas (interval {interval}s).",
+            "INFO",
+        )
         while not self.stop_flags["recreate"]:
             try:
                 current = self.client.get_classes()
@@ -589,7 +672,10 @@ class TurnitinBotApp(ctk.CTk):
                     for name in missing:
                         if self.stop_flags["recreate"]:
                             break
-                        self.log(f"Kelas hilang terdeteksi: '{name}'. Membuat ulang...", "WARN")
+                        self.log(
+                            f"Kelas hilang terdeteksi: '{name}'. Membuat ulang...",
+                            "WARN",
+                        )
                         ok, msg = self.client.create_class(name)
                         self.log(msg, "OK" if ok else "ERR")
                         time.sleep(2)
