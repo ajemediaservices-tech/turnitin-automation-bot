@@ -213,7 +213,7 @@ class TurnitinClient:
         security_question_id: int = 14,
         security_answer: str = "default",
     ):
-        """Mendaftarkan akun student baru via endpoint anonim Turnitin (tidak butuh cookie)."""
+        """Mendaftarkan akun student baru via endpoint anonim Turnitin dengan header Chrome lengkap."""
         url = "https://user-anonymous-api-usw2.platform.turnitin.com/learners"
         payload = {
             "classEnrollmentKey": enrollment_key.strip(),
@@ -225,13 +225,25 @@ class TurnitinClient:
             "securityQuestionAnswer": security_answer,
         }
         headers = {
+            "Accept": "*/*",
+            "Accept-Language": "en-US,en;q=0.9,id;q=0.8",
             "Content-Type": "text/plain;charset=UTF-8",
             "Origin": "https://home.turnitin.com",
             "Referer": "https://home.turnitin.com/",
-            "Accept": "*/*",
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/158.0.0.0 Safari/537.36"
+            ),
+            "sec-ch-ua": '"Chromium";v="158", "Not.A/Brand";v="24", "Google Chrome";v="158"',
+            "sec-ch-ua-mobile": "?0",
+            "sec-ch-ua-platform": '"Windows"',
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site",
         }
         try:
-            resp = requests.post(
+            resp = self.session.post(
                 url,
                 data=json.dumps(payload),
                 headers=headers,
