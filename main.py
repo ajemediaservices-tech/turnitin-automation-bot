@@ -2,9 +2,10 @@ import time
 import threading
 import random
 from datetime import datetime
-import tkinter as tk
 from tkinter import filedialog, messagebox
 import customtkinter as ctk
+
+from turnitin_client import TurnitinClient
 
 # --- Konfigurasi Tema Global ---
 ctk.set_appearance_mode("light")
@@ -28,6 +29,9 @@ class TurnitinBotApp(ctk.CTk):
         self.minsize(820, 600)
         self.configure(fg_color=BG_SOFT)
 
+        # Client API Turnitin (aktif setelah Cek Sesi berhasil)
+        self.client = None
+
         # Status worker thread
         self.stop_flags = {
             "create": False,
@@ -47,7 +51,10 @@ class TurnitinBotApp(ctk.CTk):
         self._build_tabs()
         self._build_log_panel()
 
-        self.log("Aplikasi siap digunakan. Masukkan kredensial/session terlebih dahulu.", "INFO")
+        self.log(
+            "Aplikasi siap digunakan. Paste Cookie (berisi session-id=...) lalu klik 'Cek Sesi'.",
+            "INFO",
+        )
 
     # ==========================================================
     # HEADER & SESSION BAR
@@ -93,17 +100,19 @@ class TurnitinBotApp(ctk.CTk):
         ).grid(row=0, column=0, padx=(14, 8), pady=10, sticky="w")
 
         self.email_entry = ctk.CTkEntry(
-            session_frame, placeholder_text="Email Instructor", width=210
+            session_frame, placeholder_text="Email Instructor (opsional)", width=190
         )
         self.email_entry.grid(row=0, column=1, padx=6, pady=10)
 
         self.password_entry = ctk.CTkEntry(
-            session_frame, placeholder_text="Password", show="*", width=180
+            session_frame, placeholder_text="Password", show="*", width=160
         )
         self.password_entry.grid(row=0, column=2, padx=6, pady=10)
 
         self.cookie_entry = ctk.CTkEntry(
-            session_frame, placeholder_text="Atau paste Cookie/Session ID (opsional)", width=240
+            session_frame,
+            placeholder_text="Paste Cookie (wajib: session-id=...)",
+            width=280,
         )
         self.cookie_entry.grid(row=0, column=3, padx=6, pady=10)
 
@@ -118,13 +127,27 @@ class TurnitinBotApp(ctk.CTk):
         test_btn.grid(row=0, column=4, padx=(8, 14), pady=10)
 
     def _check_session(self):
-        email = self.email_entry.get().strip()
         cookie = self.cookie_entry.get().strip()
-        if not email and not cookie:
-            messagebox.showwarning("Input Kosong", "Isi Email/Password atau Cookie terlebih dahulu.")
+        if not cookie:
+            messagebox.showwarning(
+                "Cookie Kosong",
+                "Paste Cookie dari browser (berisi session-id=...) terlebih dahulu.",
+            )
             return
-        self.log(f"Memverifikasi sesi untuk: {email or 'Cookie Manual'}...", "INFO")
-        self.log("Mode simulasi UI aktif. Hubungkan ke core/session.py untuk request live.", "WARN")
+
+        self.log("Memverifikasi sesi ke server Turnitin...", "INFO")
+        try:
+            client = TurnitinClient(cookie)
+            ok, msg = client.check_session()
+            if ok:
+                self.client = client
+                self.log(f"Berhasil! {msg}", "OK")
+            else:
+                self.client = None
+                self.log(f"Sesi tidak valid: {msg}", "ERR")
+        except Exception as e:
+            self.client = None
+            self.log(f"Error koneksi: {e}", "ERR")
 
     # ==========================================================
     # TABS (4 FITUR UTAMA)
@@ -232,12 +255,16 @@ class TurnitinBotApp(ctk.CTk):
         radio_frame.pack(fill="x", padx=12, pady=6)
 
         ctk.CTkRadioButton(
-            radio_frame, text="Hapus berdasarkan awalan/kata kunci nama kelas",
-            variable=self.delete_mode, value="prefix"
+            radio_frame,
+            text="Hapus berdasarkan awalan/kata kunci nama kelas",
+            variable=self.delete_mode,
+            value="prefix",
         ).pack(side="left", padx=(0, 20))
         ctk.CTkRadioButton(
-            radio_frame, text="Hapus SEMUA kelas aktif",
-            variable=self.delete_mode, value="all"
+            radio_frame,
+            text="Hapus SEMUA kelas aktif",
+            variable=self.delete_mode,
+            value="all",
         ).pack(side="left")
 
         opts = ctk.CTkFrame(f, fg_color="transparent")
@@ -422,12 +449,14 @@ class TurnitinBotApp(ctk.CTk):
         self.log_box.configure(state="disabled")
 
     # ==========================================================
-    # THREAD CONTROLLER & WORKER PLACEHOLDERS
+    # THREAD CONTROLLER & LIVE WORKERS
     # ==========================================================
     def _update_badge(self):
         active = [k for k, v in self.running_flags.items() if v]
         if active:
-            self.status_badge.configure(text=f"● Running ({', '.join(active)})", text_color="#ffda6a")
+            self.status_badge.configure(
+                text=f"● Running ({', '.join(active)})", text_color="#ffda6a"
+            )
         else:
             self.status_badge.configure(text="● Idle", text_color="#7dff9b")
 
@@ -450,7 +479,7 @@ class TurnitinBotApp(ctk.CTk):
         self.running_flags[task_name] = False
         self.after(0, self._update_badge)
 
-    # --- Worker 1: Auto Create Account ---
+    # --- Worker 1: Auto Create Account (Masih Simulasi) ---
     def _worker_create_account(self):
         try:
             count = int(self.create_count_entry.get().strip() or 1)
@@ -465,14 +494,18 @@ class TurnitinBotApp(ctk.CTk):
             if self.stop_flags["create"]:
                 self.log("Auto Create dihentikan pengguna.", "WARN")
                 break
-            # TODO: Hubungkan ke fungsi request registrasi Turnitin
+            # TODO: Hubungkan ke endpoint registrasi Turnitin setelah cURL tersedia
             self.log(f"[{i}/{count}] Membuat akun otomatis... (OK - Simulasi)", "OK")
             time.sleep(delay)
 
         self._finish_task("create")
 
-    # --- Worker 2: Class Autodelete ---
+    # --- Worker 2: Class Autodelete (LIVE) ---
     def _worker_autodelete(self):
+        if not self.client:
+            self.log("Klik 'Cek Sesi' dengan cookie valid terlebih dahulu.", "ERR")
+            self._finish_task("delete")
+            return
         try:
             delay = float(self.delete_delay_entry.get().strip() or 2)
         except ValueError:
@@ -481,23 +514,29 @@ class TurnitinBotApp(ctk.CTk):
             return
 
         mode = self.delete_mode.get()
-        keyword = self.delete_filter_entry.get().strip()
-        self.log(f"Autodelete aktif (mode: {mode}, filter: '{keyword or 'SEMUA'}').", "INFO")
+        keyword = self.delete_filter_entry.get().strip().lower()
+        classes = self.client.get_classes()
+        self.log(f"Ditemukan {len(classes)} kelas aktif.", "INFO")
 
-        # Simulasi pemindaian daftar kelas
-        for i in range(1, 4):
+        for cls in classes:
             if self.stop_flags["delete"]:
                 self.log("Autodelete dihentikan pengguna.", "WARN")
                 break
-            # TODO: Hubungkan ke endpoint get_classes() & delete_class(id)
-            self.log(f"Memindai & menghapus kelas target #{i}... (OK - Simulasi)", "OK")
+            if mode == "prefix" and keyword and keyword not in cls["name"].lower():
+                continue
+            ok, msg = self.client.delete_class(cls["id"])
+            self.log(f"[Hapus {cls['name']}] {msg}", "OK" if ok else "ERR")
             time.sleep(delay)
 
         self.log("Proses Autodelete selesai.", "INFO")
         self._finish_task("delete")
 
-    # --- Worker 3: Spam Class ---
+    # --- Worker 3: Spam Class (LIVE) ---
     def _worker_spam_class(self):
+        if not self.client:
+            self.log("Klik 'Cek Sesi' dengan cookie valid terlebih dahulu.", "ERR")
+            self._finish_task("spam")
+            return
         try:
             prefix = self.spam_prefix_entry.get().strip() or "Kelas-"
             count = int(self.spam_count_entry.get().strip() or 10)
@@ -513,15 +552,19 @@ class TurnitinBotApp(ctk.CTk):
                 self.log("Spam Class dihentikan pengguna.", "WARN")
                 break
             class_name = f"{prefix}{i}-{random.randint(100, 999)}"
-            # TODO: Hubungkan ke endpoint create_class(class_name)
-            self.log(f"[{i}/{count}] Membuat kelas '{class_name}'... (OK - Simulasi)", "OK")
+            ok, msg = self.client.create_class(class_name)
+            self.log(f"[{i}/{count}] {msg}", "OK" if ok else "ERR")
             time.sleep(delay)
 
         self.log("Spam Class selesai.", "INFO")
         self._finish_task("spam")
 
-    # --- Worker 4: Auto-Recreate ---
+    # --- Worker 4: Auto-Recreate (LIVE) ---
     def _worker_auto_recreate(self):
+        if not self.client:
+            self.log("Klik 'Cek Sesi' dengan cookie valid terlebih dahulu.", "ERR")
+            self._finish_task("recreate")
+            return
         try:
             interval = float(self.recreate_interval_entry.get().strip() or 3)
         except ValueError:
@@ -538,9 +581,23 @@ class TurnitinBotApp(ctk.CTk):
 
         self.log(f"Auto-Recreate aktif untuk {len(targets)} kelas (interval {interval}s).", "INFO")
         while not self.stop_flags["recreate"]:
-            # TODO: Bandingkan current_classes dari server dengan `targets`
-            # missing = set(targets) - set(current_classes)
-            self.log(f"Memantau {len(targets)} kelas target... Aman.", "INFO")
+            try:
+                current = self.client.get_classes()
+                current_names = {c["name"] for c in current}
+                missing = [t for t in targets if t not in current_names]
+                if missing:
+                    for name in missing:
+                        if self.stop_flags["recreate"]:
+                            break
+                        self.log(f"Kelas hilang terdeteksi: '{name}'. Membuat ulang...", "WARN")
+                        ok, msg = self.client.create_class(name)
+                        self.log(msg, "OK" if ok else "ERR")
+                        time.sleep(2)
+                else:
+                    self.log(f"Pantau {len(targets)} kelas target... Aman.", "INFO")
+            except Exception as e:
+                self.log(f"Error monitoring: {e}", "ERR")
+                time.sleep(5)
             time.sleep(interval)
 
         self.log("Auto-Recreate dihentikan pengguna.", "WARN")
