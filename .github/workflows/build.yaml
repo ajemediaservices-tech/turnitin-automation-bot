@@ -1,7 +1,5 @@
 name: Build Python to EXE
 
-# Workflow jalan otomatis setiap ada push ke branch main/master
-# atau bisa dijalankan manual lewat tab "Actions" di GitHub
 on:
   push:
     branches:
@@ -30,7 +28,7 @@ jobs:
 
       - name: Build EXE dengan PyInstaller
         run: |
-          pyinstaller --noconsole --onefile --name "TurnitinBot" main.py
+          pyinstaller --noconsole --onefile --collect-all customtkinter --name "TurnitinBot" main.py
 
       - name: Upload Hasil EXE (Artifact)
         uses: actions/upload-artifact@v4
